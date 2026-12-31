@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -13,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,13 +48,10 @@ fun ColorBoomGame() {
         message = "Nivel $newLevel: consigue ${300 + (newLevel - 1) * 100} puntos."
     }
 
-    fun tap(r: Int, c: Int) {
+    fun swapCells(firstR: Int, firstC: Int, secondR: Int, secondC: Int) {
         if (completed || failed) return
-        val first = selected
-        if (first == null) { selected = r to c; return }
-        if (abs(first.first-r) + abs(first.second-c) != 1) { selected = r to c; return }
         val swapped = board.map { it.toMutableList() }.toMutableList()
-        val tmp = swapped[first.first][first.second]; swapped[first.first][first.second] = swapped[r][c]; swapped[r][c] = tmp
+        val tmp = swapped[firstR][firstC]; swapped[firstR][firstC] = swapped[secondR][secondC]; swapped[secondR][secondC] = tmp
         val next = swapped.map { it.toList() }
         var matches = findMatches(next)
         if (matches.isEmpty()) { message = "Ese cambio no forma un grupo. Prueba otra combinación."; selected = null; return }
@@ -73,6 +72,14 @@ fun ColorBoomGame() {
         if (score >= target) { completed = true; message = "¡Nivel superado! Has conseguido $score puntos." }
         else if (moves <= 0) { failed = true; message = "Se acabaron los movimientos. Inténtalo otra vez." }
         else message = "¡BOOM! +$gained puntos. Te faltan ${(target-score).coerceAtLeast(0)}."
+    }
+
+    fun tap(r: Int, c: Int) {
+        if (completed || failed) return
+        val first = selected
+        if (first == null) { selected = r to c; return }
+        if (abs(first.first-r) + abs(first.second-c) != 1) { selected = r to c; return }
+        swapCells(first.first, first.second, r, c)
     }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF17113B), Color(0xFF39206C))))) {
@@ -99,7 +106,46 @@ fun ColorBoomGame() {
                 for (r in 0 until SIZE) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (c in 0 until SIZE) {
                         val isSelected = selected == (r to c)
-                        Box(Modifier.weight(1f).aspectRatio(1f).background(if (isSelected) Color.White else Color(0xFF382765), RoundedCornerShape(9.dp)).clickable { tap(r,c) }.padding(3.dp), contentAlignment = Alignment.Center) {
+                        val gemModifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .background(if (isSelected) Color.White else Color(0xFF382765), RoundedCornerShape(9.dp))
+                            .clickable { tap(r, c) }
+                            .pointerInput(r, c) {
+                                var dx = 0f
+                                var dy = 0f
+
+                                detectDragGestures(
+                                    onDragStart = {
+                                        dx = 0f
+                                        dy = 0f
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        dx += dragAmount.x
+                                        dy += dragAmount.y
+                                    },
+                                    onDragEnd = {
+                                        val threshold = 18f
+                                        if (abs(dx) + abs(dy) > threshold) {
+                                            val dr = if (abs(dy) > abs(dx)) {
+                                                if (dy > 0) 1 else -1
+                                            } else 0
+                                            val dc = if (dr == 0) {
+                                                if (dx > 0) 1 else -1
+                                            } else 0
+                                            val nr = (r + dr).coerceIn(0, SIZE - 1)
+                                            val nc = (c + dc).coerceIn(0, SIZE - 1)
+
+                                            if (nr != r || nc != c) {
+                                                swapCells(r, c, nr, nc)
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                            .padding(3.dp)
+                        Box(gemModifier, contentAlignment = Alignment.Center) {
                             Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(gemColors[board[r][c]], gemColors[board[r][c]].copy(alpha=.62f))), RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
                                 Text("◆", color = Color.White.copy(alpha=.95f), fontSize = 21.sp, fontWeight = FontWeight.Black)
                             }
